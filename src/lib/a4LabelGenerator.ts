@@ -27,10 +27,18 @@ export function formatShortBoxLabel(boxNumber: string): string {
   return cleaned.startsWith("BOX") ? cleaned : `BOX ${cleaned}`;
 }
 
+// Exact 5cm x 2cm spine strip grid on A4 (210mm x 297mm)
+const SPINE_COLS = 4; // 4 * 50mm = 200mm
+const SPINE_ROWS = 14; // 14 * 20mm = 280mm
+const SPINE_W = 50; // 5cm length
+const SPINE_H = 20; // 2cm breadth
+const SPINE_MARGIN_X = (210 - SPINE_COLS * SPINE_W) / 2; // 5mm left/right
+const SPINE_MARGIN_Y = (297 - SPINE_ROWS * SPINE_H) / 2; // 8.5mm top/bottom
+
 /**
- * Generates an A4 PDF containing 3 columns x 4 rows = 12 box units per sheet.
- * Exact cell dimensions: 67mm width x 72mm height.
- * Margins: 4.5mm horizontal, 4.5mm vertical.
+ * Generates an A4 PDF:
+ * - "full": 3 columns x 4 rows = 12 box units per sheet (67mm x 72mm, 4.5mm margins)
+ * - "boxOnly": 4 columns x 14 rows = 56 spine strips per sheet (50mm x 20mm, 5mm x 8.5mm margins)
  */
 export function generateA4LabelsPdf(
   selectedItemsWithQty: SelectedLabelItem[],
@@ -53,6 +61,17 @@ export function generateA4LabelsPdf(
 
   if (flattenedList.length === 0) {
     // Return empty single page
+    return doc;
+  }
+
+  if (labelMode === "boxOnly") {
+    const perSheet = SPINE_COLS * SPINE_ROWS; // 56 stickers per A4 sheet
+    for (let startIndex = 0; startIndex < flattenedList.length; startIndex += perSheet) {
+      if (startIndex > 0) {
+        doc.addPage();
+      }
+      renderBoxOnlySpineSheet(doc, flattenedList, startIndex);
+    }
     return doc;
   }
 
@@ -84,14 +103,46 @@ export function generateA4LabelsPdf(
     doc.rect(x, y, cellWidth, cellHeight);
     doc.setLineDashPattern([], 0); // reset dash pattern
 
-    if (labelMode === "boxOnly") {
-      renderBoxOnlyLabelCell(doc, item, x, y, cellWidth);
-    } else {
-      renderFullLabelCell(doc, item, x, y, cellWidth);
-    }
+    renderFullLabelCell(doc, item, x, y, cellWidth);
   });
 
   return doc;
+}
+
+function renderBoxOnlySpineSheet(
+  doc: jsPDF,
+  items: LabelItemCompatible[],
+  startIndex: number
+): void {
+  const perSheet = SPINE_COLS * SPINE_ROWS; // 56 stickers per A4 sheet
+
+  for (let i = 0; i < perSheet; i++) {
+    const item = items[startIndex + i];
+    if (!item) break;
+
+    const col = i % SPINE_COLS;
+    const row = Math.floor(i / SPINE_COLS);
+    const x = SPINE_MARGIN_X + col * SPINE_W;
+    const y = SPINE_MARGIN_Y + row * SPINE_H;
+
+    // Dashed cut guide border (5cm x 2cm)
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.25);
+    doc.setLineDashPattern([1.2, 1.2], 0);
+    doc.rect(x, y, SPINE_W, SPINE_H);
+    doc.setLineDashPattern([], 0);
+
+    // Clean 3-digit box number (e.g. "049")
+    const numOnly = formatShortBoxLabel(item.boxNumber).replace(/^BOX\s+/i, "");
+
+    // Large bold pure-black number centered in the 50mm x 20mm strip
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(22);
+    doc.setTextColor(0, 0, 0);
+    doc.text(numOnly, x + SPINE_W / 2, y + SPINE_H / 2 + 2.8, {
+      align: "center",
+    });
+  }
 }
 
 function renderFullLabelCell(
@@ -168,58 +219,6 @@ function renderFullLabelCell(
   doc.setTextColor(170, 170, 170);
   doc.setFontSize(6);
   doc.text("UZEE TECH • SUPER-D COMPATIBILITY", x + cellWidth / 2, y + 70, { align: "center" });
-}
-
-function renderBoxOnlyLabelCell(
-  doc: jsPDF,
-  item: LabelItemCompatible,
-  x: number,
-  y: number,
-  cellWidth: number
-): void {
-  const shortBox = formatShortBoxLabel(item.boxNumber);
-
-  // ── Top Header Strip ─────────────────────────────────────────────────────
-  doc.setFillColor(15, 23, 42);
-  doc.roundedRect(x + 3, y + 3, 21, 7.5, 1.2, 1.2, "F");
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text(shortBox, x + 13.5, y + 7.8, { align: "center" });
-
-  if (item.displaySize) {
-    doc.setTextColor(148, 163, 184);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
-    doc.text(item.displaySize, x + cellWidth - 3, y + 7.8, { align: "right" });
-  }
-
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.25);
-  doc.line(x + 3, y + 12.5, x + cellWidth - 3, y + 12.5);
-
-  // ── Center High-Visibility Box Number ───────────────────────────────────
-  doc.setTextColor(148, 163, 184);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.text("STORAGE BIN", x + cellWidth / 2, y + 32.5, { align: "center" });
-
-  doc.setTextColor(2, 6, 23);
-  doc.setFont("helvetica", "bold");
-  const heroFontSize = shortBox.length > 9 ? 20 : 25;
-  doc.setFontSize(heroFontSize);
-  doc.text(shortBox, x + cellWidth / 2, y + 43.5, { align: "center" });
-
-  // ── Footer Strip ────────────────────────────────────────────────────────
-  doc.setDrawColor(241, 245, 249);
-  doc.setLineWidth(0.2);
-  doc.line(x + 3, y + 63.5, x + cellWidth - 3, y + 63.5);
-
-  doc.setTextColor(148, 163, 184);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(6);
-  doc.text("UZEE TECH", x + cellWidth / 2, y + 68.5, { align: "center" });
 }
 
 /**

@@ -132,7 +132,7 @@ export function A4LabelPrintModal({
     return Array.from(queue.values());
   }, [queue]);
 
-  // Flatten for A4 pages (12 per sheet)
+  // Flatten for A4 pages (12 per sheet in full mode, 56 per sheet in boxOnly mode)
   const flattenedStickers = useMemo(() => {
     const list: Box[] = [];
     queueArray.forEach(({ item, quantity }) => {
@@ -143,14 +143,20 @@ export function A4LabelPrintModal({
     return list;
   }, [queueArray]);
 
+  const slotsPerSheet = labelMode === "boxOnly" ? 56 : 12;
   const totalLabels = flattenedStickers.length;
-  const totalSheets = Math.max(1, Math.ceil(totalLabels / 12));
+  const totalSheets = Math.max(1, Math.ceil(totalLabels / slotsPerSheet));
 
-  // Items for current preview page (12 slots)
+  useEffect(() => {
+    setPreviewPageIndex((p) => Math.min(p, Math.max(0, totalSheets - 1)));
+  }, [totalSheets]);
+
+  // Items for current preview page
   const currentSheetStickers = useMemo(() => {
-    const start = previewPageIndex * 12;
-    return flattenedStickers.slice(start, start + 12);
-  }, [flattenedStickers, previewPageIndex]);
+    const safePage = Math.min(previewPageIndex, Math.max(0, totalSheets - 1));
+    const start = safePage * slotsPerSheet;
+    return flattenedStickers.slice(start, start + slotsPerSheet);
+  }, [flattenedStickers, previewPageIndex, slotsPerSheet, totalSheets]);
 
   // Handle direct print
   const handlePrintDirect = () => {
@@ -219,13 +225,13 @@ export function A4LabelPrintModal({
               <h3 className="font-black text-base tracking-tight leading-tight flex items-center gap-2">
                 A4 Label Print Studio
                 <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-400 px-2 py-0.5 rounded-full">
-                  12 Slots / Sheet
+                  {slotsPerSheet} Slots / Sheet
                 </span>
               </h3>
               <p className="text-xs text-slate-400 font-medium">
                 {labelMode === "full"
                   ? "Standard 3x4 grid stickers with spine strip, cut guides, and full models list"
-                  : "High-visibility 3x4 grid Box Number-only stickers for extra boxes of the same cut"}
+                  : "50mm × 20mm (4×14 grid) high-visibility box number spine strips for extra boxes"}
               </p>
             </div>
           </div>
@@ -479,11 +485,13 @@ export function A4LabelPrintModal({
           </div>
 
           {/* Right Panel: Live Scaled A4 Sheet Visualizer (col-span-7) */}
-          <div className="lg:col-span-7 p-4 bg-slate-200/50 dark:bg-slate-950 flex flex-col items-center justify-center overflow-y-auto">
+          <div className="lg:col-span-7 p-4 bg-slate-200/50 dark:bg-slate-950 flex flex-col items-center justify-start overflow-y-auto">
             {/* Sheet Paginator */}
             <div className="w-full flex items-center justify-between mb-2 px-2 text-xs">
               <span className="font-extrabold text-slate-500 uppercase tracking-wider text-[11px]">
-                A4 Sheet Preview (3 x 4 Grid)
+                {labelMode === "full"
+                  ? "A4 Sheet Preview (3 x 4 Grid)"
+                  : "A4 Sheet Preview (4 x 14 Spine Grid)"}
               </span>
 
               {totalSheets > 1 && (
@@ -512,99 +520,97 @@ export function A4LabelPrintModal({
             </div>
 
             {/* The Scaled A4 Sheet Container */}
-            <div className="w-full max-w-[420px] aspect-[210/297] bg-white text-black rounded-lg shadow-xl border border-slate-300 p-2 grid grid-cols-3 grid-rows-4 gap-1.5 overflow-hidden font-mono select-none">
-              {Array.from({ length: 12 }).map((_, slotIdx) => {
-                const boxItem = currentSheetStickers[slotIdx];
-                if (!boxItem) {
+            {labelMode === "full" ? (
+              <div className="w-full max-w-[420px] aspect-[210/297] bg-white text-black rounded-lg shadow-xl border border-slate-300 p-2 grid grid-cols-3 grid-rows-4 gap-1.5 overflow-hidden font-mono select-none my-auto">
+                {Array.from({ length: 12 }).map((_, slotIdx) => {
+                  const boxItem = currentSheetStickers[slotIdx];
+                  if (!boxItem) {
+                    return (
+                      <div
+                        key={slotIdx}
+                        className="border border-dashed border-slate-300 rounded p-1 flex items-center justify-center text-[9px] text-slate-400"
+                      >
+                        Empty Slot
+                      </div>
+                    );
+                  }
+
+                  const primaryModel = Array.isArray(boxItem.compatibleModels)
+                    ? boxItem.compatibleModels[0] || boxItem.title
+                    : boxItem.title;
+
+                  const modelsSnippet = Array.isArray(boxItem.compatibleModels)
+                    ? boxItem.compatibleModels.slice(0, 3).join(", ")
+                    : boxItem.title;
+
                   return (
                     <div
                       key={slotIdx}
-                      className="border border-dashed border-slate-300 rounded p-1 flex items-center justify-center text-[9px] text-slate-400"
+                      className="border border-dashed border-slate-400 rounded flex flex-col justify-between p-1 bg-slate-50/50 text-[7px] leading-tight overflow-hidden"
                     >
-                      Empty Slot
+                      {/* Spine Strip (Top 25%) */}
+                      <div className="flex items-center gap-1 border-b border-slate-300 pb-0.5">
+                        <div className="px-1 py-0.5 bg-black text-white rounded font-black text-[7.5px] shrink-0">
+                          {boxItem.boxNumber}
+                        </div>
+                        <div className="overflow-hidden">
+                          <p className="font-bold text-[7px] truncate">{boxItem.title}</p>
+                          <p className="text-[6px] text-slate-500">{boxItem.displaySize || ""}</p>
+                        </div>
+                      </div>
+
+                      {/* Front Face Card */}
+                      <div className="flex-1 flex flex-col justify-center text-center py-0.5">
+                        <p className="font-black text-[8px] uppercase tracking-wide">
+                          {boxItem.boxNumber}
+                        </p>
+                        <hr className="my-0.5 border-slate-300" />
+                        <p className="font-bold text-[7.5px] text-black truncate">{primaryModel}</p>
+                        <p className="text-[6px] text-slate-600 line-clamp-2 mt-0.5">
+                          {modelsSnippet}
+                        </p>
+                      </div>
+
+                      {/* Footer Cut Guide watermark */}
+                      <p className="text-[5px] text-slate-400 text-center uppercase tracking-tighter">
+                        UZEE TECH
+                      </p>
                     </div>
                   );
-                }
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-1 bg-white text-black p-3 rounded-lg shadow-xl border border-slate-300 w-full max-w-[440px] select-none my-auto">
+                {Array.from({ length: 56 }).map((_, idx) => {
+                  const boxItem = currentSheetStickers[idx];
+                  if (!boxItem) {
+                    return (
+                      <div
+                        key={`empty-${idx}`}
+                        className="aspect-[50/20] border border-dashed border-slate-200 rounded-[2px] flex items-center justify-center bg-slate-50/40"
+                      />
+                    );
+                  }
 
-                const primaryModel = Array.isArray(boxItem.compatibleModels)
-                  ? boxItem.compatibleModels[0] || boxItem.title
-                  : boxItem.title;
-
-                const modelsSnippet = Array.isArray(boxItem.compatibleModels)
-                  ? boxItem.compatibleModels.slice(0, 3).join(", ")
-                  : boxItem.title;
-
-                const shortBoxLabel = formatShortBoxLabel(boxItem.boxNumber);
-
-                return labelMode === "full" ? (
-                  <div
-                    key={slotIdx}
-                    className="border border-dashed border-slate-400 rounded flex flex-col justify-between p-1 bg-slate-50/50 text-[7px] leading-tight overflow-hidden"
-                  >
-                    {/* Spine Strip (Top 25%) */}
-                    <div className="flex items-center gap-1 border-b border-slate-300 pb-0.5">
-                      <div className="px-1 py-0.5 bg-black text-white rounded font-black text-[7.5px] shrink-0">
-                        {boxItem.boxNumber}
-                      </div>
-                      <div className="overflow-hidden">
-                        <p className="font-bold text-[7px] truncate">{boxItem.title}</p>
-                        <p className="text-[6px] text-slate-500">{boxItem.displaySize || ""}</p>
-                      </div>
-                    </div>
-
-                    {/* Front Face Card */}
-                    <div className="flex-1 flex flex-col justify-center text-center py-0.5">
-                      <p className="font-black text-[8px] uppercase tracking-wide">
-                        {boxItem.boxNumber}
-                      </p>
-                      <hr className="my-0.5 border-slate-300" />
-                      <p className="font-bold text-[7.5px] text-black truncate">{primaryModel}</p>
-                      <p className="text-[6px] text-slate-600 line-clamp-2 mt-0.5">
-                        {modelsSnippet}
-                      </p>
-                    </div>
-
-                    {/* Footer Cut Guide watermark */}
-                    <p className="text-[5px] text-slate-400 text-center uppercase tracking-tighter">
-                      UZEE TECH
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    key={slotIdx}
-                    className="border border-dashed border-slate-400 rounded flex flex-col justify-between items-center p-1.5 bg-white overflow-hidden"
-                  >
-                    {/* Top Header Strip */}
-                    <div className="w-full flex justify-between items-center border-b border-slate-200 pb-1 gap-1">
-                      <span className="bg-black text-white text-[6.5px] font-black px-1.5 py-0.5 rounded shrink-0">
-                        {shortBoxLabel}
-                      </span>
-                      <span className="text-[6px] font-semibold text-slate-400 truncate">
-                        {boxItem.displaySize || ""}
+                  const numOnly = formatShortBoxLabel(boxItem.boxNumber).replace(/^BOX\s+/i, "");
+                  return (
+                    <div
+                      key={`${boxItem.boxNumber}-${idx}`}
+                      className="aspect-[50/20] border border-dashed border-slate-300 rounded-[2px] flex items-center justify-center bg-white"
+                    >
+                      <span className="text-[14px] font-black tracking-tight text-black">
+                        {numOnly}
                       </span>
                     </div>
-
-                    {/* High-Visibility Box Number */}
-                    <div className="my-auto text-center px-0.5">
-                      <div className="text-[5.5px] uppercase tracking-widest text-slate-400 font-bold mb-0.5">
-                        STORAGE BIN
-                      </div>
-                      <div className="text-[14px] sm:text-[15px] font-black tracking-tight text-slate-950 leading-none">
-                        {shortBoxLabel}
-                      </div>
-                    </div>
-
-                    {/* Footer Cut Guide watermark */}
-                    <div className="w-full text-center border-t border-slate-100 pt-1 text-[5px] font-bold tracking-[0.2em] text-slate-400">
-                      UZEE TECH
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
 
             <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center mt-2">
-              Auto-scaled A4 sheet representation (67mm x 72mm cut guides per sticker).
+              {labelMode === "full"
+                ? "Auto-scaled A4 sheet representation (67mm x 72mm cut guides per sticker)."
+                : "Auto-scaled A4 sheet representation (50mm × 20mm spine strips • 4×14 = 56 stickers/sheet)."}
             </p>
           </div>
         </div>
