@@ -20,7 +20,8 @@ import type { Box } from "@/types/screenguard";
 import {
   generateA4LabelsPdf,
   printA4LabelsDirect,
-  type SelectedLabelItem,
+  formatShortBoxLabel,
+  type LabelMode,
 } from "@/lib/a4LabelGenerator";
 
 interface A4LabelPrintModalProps {
@@ -37,6 +38,7 @@ export function A4LabelPrintModal({
   initialBox,
 }: A4LabelPrintModalProps) {
   const [activeTab, setActiveTab] = useState<"custom" | "full">("custom");
+  const [labelMode, setLabelMode] = useState<LabelMode>("full");
   const [searchQuery, setSearchQuery] = useState("");
   const [queue, setQueue] = useState<Map<string, { item: Box; quantity: number }>>(new Map());
   const [globalQty, setGlobalQty] = useState(1);
@@ -158,7 +160,7 @@ export function A4LabelPrintModal({
     }
     setIsGenerating(true);
     try {
-      printA4LabelsDirect(queueArray);
+      printA4LabelsDirect(queueArray, labelMode);
     } catch (e) {
       console.error("Direct print failed", e);
       alert("Could not trigger print dialog.");
@@ -175,8 +177,12 @@ export function A4LabelPrintModal({
     }
     setIsGenerating(true);
     try {
-      const doc = generateA4LabelsPdf(queueArray);
-      doc.save("UZEE_TECH_CUSTOM_LABELS.pdf");
+      const doc = generateA4LabelsPdf(queueArray, labelMode);
+      doc.save(
+        labelMode === "boxOnly"
+          ? "UZEE_TECH_BOX_NUMBER_LABELS.pdf"
+          : "UZEE_TECH_CUSTOM_LABELS.pdf"
+      );
     } catch (e) {
       console.error("PDF download failed", e);
       alert("Failed to download PDF.");
@@ -217,7 +223,9 @@ export function A4LabelPrintModal({
                 </span>
               </h3>
               <p className="text-xs text-slate-400 font-medium">
-                Standard 3x4 grid stickers with spine strip, cut guides, and full models list
+                {labelMode === "full"
+                  ? "Standard 3x4 grid stickers with spine strip, cut guides, and full models list"
+                  : "High-visibility 3x4 grid Box Number-only stickers for extra boxes of the same cut"}
               </p>
             </div>
           </div>
@@ -238,30 +246,57 @@ export function A4LabelPrintModal({
 
         {/* Real-Time Summary & Mode Bar */}
         <div className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          {/* Mode Switcher Tabs */}
-          <div className="flex rounded-xl bg-slate-200 dark:bg-slate-700/80 p-0.5 font-bold">
-            <button
-              type="button"
-              onClick={handleSwitchToCustom}
-              className={`px-3.5 py-1.5 rounded-lg transition-all ${
-                activeTab === "custom"
-                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400"
-              }`}
-            >
-              Custom Selection ({queue.size})
-            </button>
-            <button
-              type="button"
-              onClick={handleSwitchToFull}
-              className={`px-3.5 py-1.5 rounded-lg transition-all ${
-                activeTab === "full"
-                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
-                  : "text-slate-600 dark:text-slate-400"
-              }`}
-            >
-              Print Full Inventory ({allBoxes.length})
-            </button>
+          {/* Mode Switcher Tabs & Label Mode Pill */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-xl bg-slate-200 dark:bg-slate-700/80 p-0.5 font-bold">
+              <button
+                type="button"
+                onClick={handleSwitchToCustom}
+                className={`px-3.5 py-1.5 rounded-lg transition-all ${
+                  activeTab === "custom"
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400"
+                }`}
+              >
+                Custom Selection ({queue.size})
+              </button>
+              <button
+                type="button"
+                onClick={handleSwitchToFull}
+                className={`px-3.5 py-1.5 rounded-lg transition-all ${
+                  activeTab === "full"
+                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400"
+                }`}
+              >
+                Print Full Inventory ({allBoxes.length})
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-200 dark:bg-slate-700/80 p-0.5 rounded-xl border border-slate-300/60 dark:border-slate-600/60">
+              <button
+                type="button"
+                onClick={() => setLabelMode("full")}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  labelMode === "full"
+                    ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                Full Details (Box + Models)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLabelMode("boxOnly")}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
+                  labelMode === "boxOnly"
+                    ? "bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 shadow-sm"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                Box Number Only
+              </button>
+            </div>
           </div>
 
           {/* Stats Bar */}
@@ -499,7 +534,9 @@ export function A4LabelPrintModal({
                   ? boxItem.compatibleModels.slice(0, 3).join(", ")
                   : boxItem.title;
 
-                return (
+                const shortBoxLabel = formatShortBoxLabel(boxItem.boxNumber);
+
+                return labelMode === "full" ? (
                   <div
                     key={slotIdx}
                     className="border border-dashed border-slate-400 rounded flex flex-col justify-between p-1 bg-slate-50/50 text-[7px] leading-tight overflow-hidden"
@@ -531,6 +568,36 @@ export function A4LabelPrintModal({
                     <p className="text-[5px] text-slate-400 text-center uppercase tracking-tighter">
                       UZEE TECH
                     </p>
+                  </div>
+                ) : (
+                  <div
+                    key={slotIdx}
+                    className="border border-dashed border-slate-400 rounded flex flex-col justify-between items-center p-1.5 bg-white overflow-hidden"
+                  >
+                    {/* Top Header Strip */}
+                    <div className="w-full flex justify-between items-center border-b border-slate-200 pb-1 gap-1">
+                      <span className="bg-black text-white text-[6.5px] font-black px-1.5 py-0.5 rounded shrink-0">
+                        {shortBoxLabel}
+                      </span>
+                      <span className="text-[6px] font-semibold text-slate-400 truncate">
+                        {boxItem.displaySize || ""}
+                      </span>
+                    </div>
+
+                    {/* High-Visibility Box Number */}
+                    <div className="my-auto text-center px-0.5">
+                      <div className="text-[5.5px] uppercase tracking-widest text-slate-400 font-bold mb-0.5">
+                        STORAGE BIN
+                      </div>
+                      <div className="text-[14px] sm:text-[15px] font-black tracking-tight text-slate-950 leading-none">
+                        {shortBoxLabel}
+                      </div>
+                    </div>
+
+                    {/* Footer Cut Guide watermark */}
+                    <div className="w-full text-center border-t border-slate-100 pt-1 text-[5px] font-bold tracking-[0.2em] text-slate-400">
+                      UZEE TECH
+                    </div>
                   </div>
                 );
               })}

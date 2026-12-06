@@ -1,5 +1,8 @@
 import jsPDF from "jspdf";
 import type { ScreenGuardItem, Box } from "@/types/screenguard";
+import { parseTwoPartBoxBadge } from "@/lib/screenguard";
+
+export type LabelMode = "full" | "boxOnly";
 
 export type LabelItemCompatible = ScreenGuardItem | Box | {
   boxNumber: string;
@@ -14,11 +17,25 @@ export interface SelectedLabelItem {
 }
 
 /**
+ * Extracts the concise primary box label (e.g. "BOX 048") from full box strings
+ * like "BOX 048 PRIVACY/CLEAR/MATTE/BORDERLESS".
+ */
+export function formatShortBoxLabel(boxNumber: string): string {
+  const { mainBox } = parseTwoPartBoxBadge(boxNumber || "");
+  const cleaned = mainBox.trim().toUpperCase();
+  if (!cleaned) return "BOX";
+  return cleaned.startsWith("BOX") ? cleaned : `BOX ${cleaned}`;
+}
+
+/**
  * Generates an A4 PDF containing 3 columns x 4 rows = 12 box units per sheet.
  * Exact cell dimensions: 67mm width x 72mm height.
  * Margins: 4.5mm horizontal, 4.5mm vertical.
  */
-export function generateA4LabelsPdf(selectedItemsWithQty: SelectedLabelItem[]): jsPDF {
+export function generateA4LabelsPdf(
+  selectedItemsWithQty: SelectedLabelItem[],
+  labelMode: LabelMode = "full"
+): jsPDF {
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",
@@ -67,91 +84,152 @@ export function generateA4LabelsPdf(selectedItemsWithQty: SelectedLabelItem[]): 
     doc.rect(x, y, cellWidth, cellHeight);
     doc.setLineDashPattern([], 0); // reset dash pattern
 
-    // ── 2. Top Spine Strip (17mm height: y to y + 17) ───────────────────────
-    // Spine divider line
-    doc.setDrawColor(210, 210, 210);
-    doc.setLineWidth(0.3);
-    doc.line(x, y + 17, x + cellWidth, y + 17);
-
-    // Solid Black Number Badge (left 22mm x 13mm)
-    doc.setFillColor(15, 23, 42); // slate-900 / black
-    doc.roundedRect(x + 2, y + 2, 22, 13, 1.2, 1.2, "F");
-
-    // Box Number White Text
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    const boxNo = item.boxNumber.replace(/box\s*/i, "").trim();
-    doc.text(`BOX ${boxNo}`, x + 13, y + 9.5, { align: "center" });
-
-    // Right of Badge: Series Title & Display Size
-    doc.setTextColor(15, 23, 42);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8);
-    const titleLines = doc.splitTextToSize(item.title || "Super-D Guard", 39);
-    doc.text(titleLines.slice(0, 2), x + 26, y + 6.5);
-
-    doc.setTextColor(100, 100, 100);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    const sizeStr = item.displaySize ? `Size: ${item.displaySize}` : "Universal Cut";
-    doc.text(sizeStr, x + 26, y + 13.5);
-
-    // ── 3. Bottom Front Face Card (55mm height: y + 17 to y + 72) ───────────
-    // Centered BOX NUMBER Header
-    doc.setTextColor(15, 23, 42);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    const fullBoxHeader = item.boxNumber.toUpperCase().startsWith("BOX")
-      ? item.boxNumber.toUpperCase()
-      : `BOX ${item.boxNumber.toUpperCase()}`;
-    doc.text(fullBoxHeader, x + cellWidth / 2, y + 24, { align: "center" });
-
-    // Horizontal divider
-    doc.setDrawColor(200, 200, 200);
-    doc.setLineWidth(0.25);
-    doc.line(x + 6, y + 26.5, x + cellWidth - 6, y + 26.5);
-
-    // Primary model name (bold)
-    let modelsArray: string[] = [];
-    if (Array.isArray(item.compatibleModels)) {
-      modelsArray = item.compatibleModels;
-    } else if (typeof item.compatibleModels === "string") {
-      modelsArray = item.compatibleModels.split("|").map((m) => m.trim()).filter(Boolean);
+    if (labelMode === "boxOnly") {
+      renderBoxOnlyLabelCell(doc, item, x, y, cellWidth);
+    } else {
+      renderFullLabelCell(doc, item, x, y, cellWidth);
     }
-
-    const primaryModel = modelsArray[0] || item.title || "Universal Fit";
-    doc.setTextColor(15, 23, 42);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    const primaryLines = doc.splitTextToSize(primaryModel, 56);
-    doc.text(primaryLines.slice(0, 1), x + cellWidth / 2, y + 31.5, { align: "center" });
-
-    // Wrapped compatible model aliases
-    doc.setTextColor(70, 70, 70);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6.8);
-
-    const aliasesText = modelsArray.join(" • ");
-    const wrappedAliases = doc.splitTextToSize(aliasesText, 60);
-
-    // Print up to 7 wrapped lines
-    doc.text(wrappedAliases.slice(0, 7), x + 3.5, y + 37);
-
-    // Small footer watermark / packaging badge
-    doc.setTextColor(170, 170, 170);
-    doc.setFontSize(6);
-    doc.text("UZEE TECH • SUPER-D COMPATIBILITY", x + cellWidth / 2, y + 70, { align: "center" });
   });
 
   return doc;
 }
 
+function renderFullLabelCell(
+  doc: jsPDF,
+  item: LabelItemCompatible,
+  x: number,
+  y: number,
+  cellWidth: number
+): void {
+  // ── Top Spine Strip (17mm height: y to y + 17) ──────────────────────────
+  doc.setDrawColor(210, 210, 210);
+  doc.setLineWidth(0.3);
+  doc.line(x, y + 17, x + cellWidth, y + 17);
+
+  // Solid Black Number Badge (left 22mm x 13mm)
+  doc.setFillColor(15, 23, 42); // slate-900 / black
+  doc.roundedRect(x + 2, y + 2, 22, 13, 1.2, 1.2, "F");
+
+  // Box Number White Text
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  const boxNo = item.boxNumber.replace(/box\s*/i, "").trim();
+  doc.text(`BOX ${boxNo}`, x + 13, y + 9.5, { align: "center" });
+
+  // Right of Badge: Series Title & Display Size
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  const titleLines = doc.splitTextToSize(item.title || "Super-D Guard", 39);
+  doc.text(titleLines.slice(0, 2), x + 26, y + 6.5);
+
+  doc.setTextColor(100, 100, 100);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  const sizeStr = item.displaySize ? `Size: ${item.displaySize}` : "Universal Cut";
+  doc.text(sizeStr, x + 26, y + 13.5);
+
+  // ── Bottom Front Face Card (55mm height: y + 17 to y + 72) ──────────────
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  const fullBoxHeader = item.boxNumber.toUpperCase().startsWith("BOX")
+    ? item.boxNumber.toUpperCase()
+    : `BOX ${item.boxNumber.toUpperCase()}`;
+  doc.text(fullBoxHeader, x + cellWidth / 2, y + 24, { align: "center" });
+
+  doc.setDrawColor(200, 200, 200);
+  doc.setLineWidth(0.25);
+  doc.line(x + 6, y + 26.5, x + cellWidth - 6, y + 26.5);
+
+  let modelsArray: string[] = [];
+  if (Array.isArray(item.compatibleModels)) {
+    modelsArray = item.compatibleModels;
+  } else if (typeof item.compatibleModels === "string") {
+    modelsArray = item.compatibleModels.split("|").map((m) => m.trim()).filter(Boolean);
+  }
+
+  const primaryModel = modelsArray[0] || item.title || "Universal Fit";
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  const primaryLines = doc.splitTextToSize(primaryModel, 56);
+  doc.text(primaryLines.slice(0, 1), x + cellWidth / 2, y + 31.5, { align: "center" });
+
+  doc.setTextColor(70, 70, 70);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.8);
+
+  const aliasesText = modelsArray.join(" • ");
+  const wrappedAliases = doc.splitTextToSize(aliasesText, 60);
+  doc.text(wrappedAliases.slice(0, 7), x + 3.5, y + 37);
+
+  doc.setTextColor(170, 170, 170);
+  doc.setFontSize(6);
+  doc.text("UZEE TECH • SUPER-D COMPATIBILITY", x + cellWidth / 2, y + 70, { align: "center" });
+}
+
+function renderBoxOnlyLabelCell(
+  doc: jsPDF,
+  item: LabelItemCompatible,
+  x: number,
+  y: number,
+  cellWidth: number
+): void {
+  const shortBox = formatShortBoxLabel(item.boxNumber);
+
+  // ── Top Header Strip ─────────────────────────────────────────────────────
+  doc.setFillColor(15, 23, 42);
+  doc.roundedRect(x + 3, y + 3, 21, 7.5, 1.2, 1.2, "F");
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.text(shortBox, x + 13.5, y + 7.8, { align: "center" });
+
+  if (item.displaySize) {
+    doc.setTextColor(148, 163, 184);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.text(item.displaySize, x + cellWidth - 3, y + 7.8, { align: "right" });
+  }
+
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.25);
+  doc.line(x + 3, y + 12.5, x + cellWidth - 3, y + 12.5);
+
+  // ── Center High-Visibility Box Number ───────────────────────────────────
+  doc.setTextColor(148, 163, 184);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("STORAGE BIN", x + cellWidth / 2, y + 32.5, { align: "center" });
+
+  doc.setTextColor(2, 6, 23);
+  doc.setFont("helvetica", "bold");
+  const heroFontSize = shortBox.length > 9 ? 20 : 25;
+  doc.setFontSize(heroFontSize);
+  doc.text(shortBox, x + cellWidth / 2, y + 43.5, { align: "center" });
+
+  // ── Footer Strip ────────────────────────────────────────────────────────
+  doc.setDrawColor(241, 245, 249);
+  doc.setLineWidth(0.2);
+  doc.line(x + 3, y + 63.5, x + cellWidth - 3, y + 63.5);
+
+  doc.setTextColor(148, 163, 184);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6);
+  doc.text("UZEE TECH", x + cellWidth / 2, y + 68.5, { align: "center" });
+}
+
 /**
  * Triggers direct browser printing of the A4 PDF via hidden iframe.
  */
-export function printA4LabelsDirect(selectedItemsWithQty: SelectedLabelItem[]): void {
-  const doc = generateA4LabelsPdf(selectedItemsWithQty);
+export function printA4LabelsDirect(
+  selectedItemsWithQty: SelectedLabelItem[],
+  labelMode: LabelMode = "full"
+): void {
+  const doc = generateA4LabelsPdf(selectedItemsWithQty, labelMode);
   const blob = doc.output("blob");
   const blobUrl = URL.createObjectURL(blob);
 
